@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>279X 青衣站總站看板</title>
+    <title>九巴實時看板</title>
     <style>
         body {
             background-color: #000;
@@ -14,29 +14,77 @@
             overflow: hidden;
         }
         .header {
-            font-size: 28px;
             border-bottom: 3px solid #ff9900;
             padding-bottom: 12px;
             margin-bottom: 25px;
             display: flex;
             justify-content: space-between;
-            align-items: center;
+            align-items: flex-end;
         }
-        .station-title { font-weight: bold; }
-        .clock { font-weight: bold; font-family: monospace; color: #fff; }
-        table { width: 100%; border-collapse: collapse; font-size: 38px; }
-        th { text-align: left; border-bottom: 2px solid #333; padding: 10px; font-size: 22px; color: #888; }
-        td { padding: 20px 10px; border-bottom: 1px dotted #333; }
-        .route { font-weight: bold; color: #fff; width: 20%; }
-        .dest { width: 50%; }
-        .eta { text-align: right; font-weight: bold; color: #ffcc00; }
-        .source-tag { font-size: 16px; color: #666; margin-left: 10px; vertical-align: middle; }
+        .station-container {
+            display: flex;
+            flex-direction: column;
+        }
+        .station-title {
+            font-size: 32px;
+            font-weight: bold;
+            color: #fff;
+        }
+        .route-sub {
+            font-size: 18px;
+            color: #888;
+            margin-top: 5px;
+        }
+        .clock {
+            font-size: 28px;
+            font-weight: bold;
+            font-family: monospace;
+            color: #ff9900;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 38px;
+        }
+        th {
+            text-align: left;
+            border-bottom: 2px solid #333;
+            padding: 10px;
+            font-size: 22px;
+            color: #888;
+        }
+        td {
+            padding: 20px 10px;
+            border-bottom: 1px dotted #333;
+        }
+        .route {
+            font-weight: bold;
+            color: #fff;
+            width: 20%;
+        }
+        .dest {
+            width: 50%;
+        }
+        .eta {
+            text-align: right;
+            font-weight: bold;
+            color: #ffcc00;
+        }
+        .source-tag {
+            font-size: 16px;
+            color: #666;
+            margin-left: 10px;
+            vertical-align: middle;
+        }
     </style>
 </head>
 <body>
 
     <div class="header">
-        <div class="station-title">🚏 青衣站總站 — 279X 看板</div>
+        <div class="station-container">
+            <div class="station-title" id="station-name">正在載入車站...</div>
+            <div class="route-sub" id="route-info">路線：--</div>
+        </div>
         <div class="clock" id="live-clock">00:00:00</div>
     </div>
     
@@ -57,9 +105,14 @@
         const TARGET_ROUTE = "279X";     
         const SERVICE_TYPE = "1";        
         const TARGET_BOUND = "I"; 
-        //const TARGET_STOP_ID = "TS03-T-1000-0"; // 青衣站總站
-        const TARGET_STOP_ID = "CH12-E-1150-0"; // 青衣站總站
+        
+        // 🎯 你可以自由更換這兩個車站代碼來測試：
+        // 青衣站總站: "TS03-T-1000-0"  |  長安邨: "CH12-E-1150-0"
+        const TARGET_STOP_ID = "CH12-E-1150-0"; 
         // ====================================================
+
+        // 初始化基本文字顯示
+        document.getElementById('route-info').innerText = `路線：${TARGET_ROUTE} (往聯和墟)`;
 
         // 時鐘即時更新
         setInterval(() => {
@@ -67,24 +120,37 @@
             document.getElementById('live-clock').innerText = now.toTimeString().split(' ')[0];
         }, 1000);
 
-        // 根據時間段決定班次間隔 (分鐘)
         function getTimetableInterval() {
             const now = new Date();
             const hour = now.getHours();
             const day = now.getDay(); 
+            if (day === 0) return 12; 
+            if ((hour >= 7 && hour <= 9) || (hour >= 17 && hour <= 19)) return 8; 
+            return 12; 
+        }
 
-            if (day === 0) return 12; // 星期日
-            if ((hour >= 7 && hour <= 9) || (hour >= 17 && hour <= 19)) return 8; // 👁️ 繁忙時間 8 分鐘一班
-            return 12; // 👁️ 平時 12 分鐘一班
+        // 🎯 【新增功能】去九巴伺服器抓取該車站代碼的「真正中文名字」
+        async function fetchStationName() {
+            try {
+                const response = await fetch(`https://data.etabus.gov.hk/v1/transport/kmb/stop/${TARGET_STOP_ID}`);
+                if (response.ok) {
+                    const result = await response.json();
+                    if (result.data && result.data.name_tc) {
+                        // 成功抓到名字，更新到網頁畫面上
+                        document.getElementById('station-name').innerText = `🚏 ${result.data.name_tc}`;
+                    }
+                }
+            } catch (e) {
+                // 如果斷網或失敗，使用預設文字保底
+                document.getElementById('station-name').innerText = `🚏 專屬巴士看板`;
+            }
         }
 
         // 主程式
         async function updateDashboard() {
             let busData = [];
             
-            // 【步驟 1】嘗試從九巴 API 獲取數據
             try {
-                // 直接連線，不使用任何外部不穩定的代理
                 const api_url = `https://data.etabus.gov.hk/v1/transport/kmb/route-eta/${TARGET_ROUTE}/${SERVICE_TYPE}`;
                 const response = await fetch(api_url);
                 
@@ -110,17 +176,14 @@
                     }
                 }
             } catch (e) {
-                // 如果因為本地 file:/// 限制或斷網而失敗，這裡會「悄悄捕捉錯誤」，絕對不讓程式卡死
-                console.log("API 限制或連線失敗，啟動本地時間表計算。");
+                console.log("API 連線失敗，啟動本地時間表計算。");
             }
 
-            // 【步驟 2】如果 API 沒數據或被擋下來了，100% 啟動本地計算
             if (busData.length === 0) {
                 const now = new Date();
                 const currentMinutes = now.getMinutes();
                 const interval = getTimetableInterval(); 
 
-                // 根據當前分鐘計算接下來的三班車
                 let nextBus1 = interval - (currentMinutes % interval);
                 let nextBus2 = nextBus1 + interval;
                 let nextBus3 = nextBus2 + interval;
@@ -130,12 +193,10 @@
                 busData.push({ mins: nextBus3, type: "固定班次" });
             }
 
-            // 排序並顯示
             busData.sort((a, b) => a.mins - b.mins);
             renderRows(busData);
         }
 
-        // 把數據填入表格
         function renderRows(buses) {
             const tbody = document.getElementById('bus-rows');
             tbody.innerHTML = ""; 
@@ -153,7 +214,8 @@
             });
         }
 
-        // 啟動與定時刷新
+        // 執行
+        fetchStationName(); // 只需在載入網頁時抓一次車站名
         updateDashboard();
         setInterval(updateDashboard, 30000);
     </script>
