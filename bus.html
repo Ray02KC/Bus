@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>279X 青衣站總站看板</title>
+    <style>
+        body {
+            background-color: #000;
+            color: #ff9900;
+            font-family: 'Segoe UI', Microsoft JhengHei, sans-serif;
+            margin: 0;
+            padding: 25px;
+            overflow: hidden;
+        }
+        .header {
+            font-size: 28px;
+            border-bottom: 3px solid #ff9900;
+            padding-bottom: 12px;
+            margin-bottom: 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .station-title { font-weight: bold; }
+        .clock { font-weight: bold; font-family: monospace; color: #fff; }
+        table { width: 100%; border-collapse: collapse; font-size: 38px; }
+        th { text-align: left; border-bottom: 2px solid #333; padding: 10px; font-size: 22px; color: #888; }
+        td { padding: 20px 10px; border-bottom: 1px dotted #333; }
+        .route { font-weight: bold; color: #fff; width: 20%; }
+        .dest { width: 50%; }
+        .eta { text-align: right; font-weight: bold; color: #ffcc00; }
+        .source-tag { font-size: 16px; color: #666; margin-left: 10px; vertical-align: middle; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="station-title">🚏 青衣站總站 — 279X 看板</div>
+        <div class="clock" id="live-clock">00:00:00</div>
+    </div>
+    
+    <table>
+        <thead>
+            <tr>
+                <th>路線</th>
+                <th>目的地</th>
+                <th>預計發車時間</th>
+            </tr>
+        </thead>
+        <tbody id="bus-rows">
+            </tbody>
+    </table>
+
+    <script>
+        // ==================== [核心設定] ====================
+        const TARGET_ROUTE = "279X";     
+        const SERVICE_TYPE = "1";        
+        const TARGET_BOUND = "I"; 
+        const TARGET_STOP_ID = "TS03-T-1000-0"; // 青衣站總站
+        // ====================================================
+
+        // 時鐘即時更新
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('live-clock').innerText = now.toTimeString().split(' ')[0];
+        }, 1000);
+
+        // 根據時間段決定班次間隔 (分鐘)
+        function getTimetableInterval() {
+            const now = new Date();
+            const hour = now.getHours();
+            const day = now.getDay(); 
+
+            if (day === 0) return 12; // 星期日
+            if ((hour >= 7 && hour <= 9) || (hour >= 17 && hour <= 19)) return 8; // 👁️ 繁忙時間 8 分鐘一班
+            return 12; // 👁️ 平時 12 分鐘一班
+        }
+
+        // 主程式
+        async function updateDashboard() {
+            let busData = [];
+            
+            // 【步驟 1】嘗試從九巴 API 獲取數據
+            try {
+                // 直接連線，不使用任何外部不穩定的代理
+                const api_url = `https://data.etabus.gov.hk/v1/transport/kmb/route-eta/${TARGET_ROUTE}/${SERVICE_TYPE}`;
+                const response = await fetch(api_url);
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    if (result.data && result.data.length > 0) {
+                        let filtered = result.data.filter(item => 
+                            item.dir === TARGET_BOUND && 
+                            item.stop === TARGET_STOP_ID && 
+                            item.eta !== null
+                        );
+                        
+                        const seenTimes = new Set();
+                        filtered.forEach(item => {
+                            if (!seenTimes.has(item.eta)) {
+                                seenTimes.add(item.eta);
+                                const diffMins = Math.ceil((new Date(item.eta) - new Date()) / 1000 / 60);
+                                if (diffMins >= 0) {
+                                    busData.push({ mins: diffMins, type: "實時預報" });
+                                }
+                            }
+                        });
+                    }
+                }
+            } catch (e) {
+                // 如果因為本地 file:/// 限制或斷網而失敗，這裡會「悄悄捕捉錯誤」，絕對不讓程式卡死
+                console.log("API 限制或連線失敗，啟動本地時間表計算。");
+            }
+
+            // 【步驟 2】如果 API 沒數據或被擋下來了，100% 啟動本地計算
+            if (busData.length === 0) {
+                const now = new Date();
+                const currentMinutes = now.getMinutes();
+                const interval = getTimetableInterval(); 
+
+                // 根據當前分鐘計算接下來的三班車
+                let nextBus1 = interval - (currentMinutes % interval);
+                let nextBus2 = nextBus1 + interval;
+                let nextBus3 = nextBus2 + interval;
+
+                busData.push({ mins: nextBus1, type: "固定班次" });
+                busData.push({ mins: nextBus2, type: "固定班次" });
+                busData.push({ mins: nextBus3, type: "固定班次" });
+            }
+
+            // 排序並顯示
+            busData.sort((a, b) => a.mins - b.mins);
+            renderRows(busData);
+        }
+
+        // 把數據填入表格
+        function renderRows(buses) {
+            const tbody = document.getElementById('bus-rows');
+            tbody.innerHTML = ""; 
+
+            buses.slice(0, 3).forEach(bus => {
+                const row = document.createElement('tr');
+                let timeDisplay = bus.mins <= 1 ? "即將發車" : `${bus.mins} 分鐘`;
+                
+                row.innerHTML = `
+                    <td class="route">${TARGET_ROUTE}</td>
+                    <td class="dest">往 聯和墟 <span class="source-tag">● ${bus.type}</span></td>
+                    <td class="eta">${timeDisplay}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        // 啟動與定時刷新
+        updateDashboard();
+        setInterval(updateDashboard, 30000);
+    </script>
+</body>
+</html>
