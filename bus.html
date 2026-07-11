@@ -82,7 +82,7 @@
 
     <div class="header">
         <div class="station-container">
-            <div class="station-title" id="station-name">正在載入車站...</div>
+            <div class="station-title" id="station-name">🚏 載入中...</div>
             <div class="route-sub" id="route-info">路線：--</div>
         </div>
         <div class="clock" id="live-clock">00:00:00</div>
@@ -101,18 +101,22 @@
     </table>
 
     <script>
-        // ==================== [核心設定] ====================
-        const TARGET_ROUTE = "279X";     
-        const SERVICE_TYPE = "1";        
-        const TARGET_BOUND = "I"; 
+        // ==================== [🛠️ 核心設定區 — 日後修改這裡即可] ====================
+        const TARGET_ROUTE = "279X";            // 巴士路線
+        const SERVICE_TYPE = "1";               // 服務類型
+        const TARGET_BOUND = "I";               // 方向: "O"去程, "I"回程
         
-        // 🎯 你可以自由更換這兩個車站代碼來測試：
-        // 青衣站總站: "TS03-T-1000-0"  |  長安邨: "CH12-E-1150-0"
+        // 🎯 在這裡直接輸入你想顯示的車站和目的地中文名稱（100% 穩定不卡死）
+        const DISPLAY_STATION_NAME = "長安邨巴總站"; 
+        const DISPLAY_DEST_NAME = "聯和墟";
+        
+        // 九巴 API 車站代碼 (長安邨: "CH12-E-1150-0")
         const TARGET_STOP_ID = "CH12-E-1150-0"; 
-        // ====================================================
+        // =========================================================================
 
-        // 初始化基本文字顯示
-        document.getElementById('route-info').innerText = `路線：${TARGET_ROUTE} (往聯和墟)`;
+        // 初始化基本文字顯示 (立刻執行，不用等網路)
+        document.getElementById('station-name').innerText = `🚏 ${DISPLAY_STATION_NAME}`;
+        document.getElementById('route-info').innerText = `路線：${TARGET_ROUTE} (往${DISPLAY_DEST_NAME})`;
 
         // 時鐘即時更新
         setInterval(() => {
@@ -120,6 +124,7 @@
             document.getElementById('live-clock').innerText = now.toTimeString().split(' ')[0];
         }, 1000);
 
+        // 根據時間段決定班次間隔 (分鐘)
         function getTimetableInterval() {
             const now = new Date();
             const hour = now.getHours();
@@ -127,23 +132,6 @@
             if (day === 0) return 12; 
             if ((hour >= 7 && hour <= 9) || (hour >= 17 && hour <= 19)) return 8; 
             return 12; 
-        }
-
-        // 🎯 【新增功能】去九巴伺服器抓取該車站代碼的「真正中文名字」
-        async function fetchStationName() {
-            try {
-                const response = await fetch(`https://data.etabus.gov.hk/v1/transport/kmb/stop/${TARGET_STOP_ID}`);
-                if (response.ok) {
-                    const result = await response.json();
-                    if (result.data && result.data.name_tc) {
-                        // 成功抓到名字，更新到網頁畫面上
-                        document.getElementById('station-name').innerText = `🚏 ${result.data.name_tc}`;
-                    }
-                }
-            } catch (e) {
-                // 如果斷網或失敗，使用預設文字保底
-                document.getElementById('station-name').innerText = `🚏 專屬巴士看板`;
-            }
         }
 
         // 主程式
@@ -207,7 +195,7 @@
                 
                 row.innerHTML = `
                     <td class="route">${TARGET_ROUTE}</td>
-                    <td class="dest">往 聯和墟 <span class="source-tag">● ${bus.type}</span></td>
+                    <td class="dest">往 ${DISPLAY_DEST_NAME} <span class="source-tag">● ${bus.type}</span></td>
                     <td class="eta">${timeDisplay}</td>
                 `;
                 tbody.appendChild(row);
@@ -215,7 +203,6 @@
         }
 
         // 執行
-        fetchStationName(); // 只需在載入網頁時抓一次車站名
         updateDashboard();
         setInterval(updateDashboard, 30000);
     </script>
